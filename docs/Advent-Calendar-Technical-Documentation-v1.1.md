@@ -4,13 +4,20 @@
 
 | Field | Value |
 |---|---|
-| Version | 1.0 |
+| Version | 1.1 |
 | Date | 26 November 2026 |
 | System | Advent digital window |
-| Status | Working configuration; final unattended acceptance tests recommended |
+| Status | Both deployment targets tested successfully; final unattended acceptance tests recommended |
 | Audience | System administrator / project maintainer |
 
 > This document reconstructs the installation from the project discussions and successful tests. It is not a live audit of the Raspberry Pi or repository. Where exact configuration files were not available, examples are explicitly identified. Never commit credentials, private keys or tunnel tokens.
+
+## Revision history
+
+| Version | Date | Changes |
+|---|---|---|
+| 1.0 | 26 November 2026 | Initial installation and operations documentation |
+| 1.1 | 26 November 2026 | Common source code, environment-specific builds, GitHub Pages CI/CD and Raspberry Pi deployment; both targets confirmed working by administrator |
 
 ## 1. Purpose and requirements
 
@@ -20,7 +27,9 @@ The installation displays a digital Advent Calendar through a building window. A
 - Raspberry Pi and services remain running continuously.
 - Website and remote SSH access are restricted to authorised users.
 - Calendar and window 4 pictures must be readable from outside.
-- Website updates are built on Windows and deployed remotely.
+- Maintain one source code version for GitHub Pages and Raspberry Pi.
+- GitHub Pages builds automatically on pushes to main; Raspberry Pi updates are built on Windows and deployed remotely.
+- Cloudflare access restrictions apply to the Pi endpoints, not automatically to GitHub Pages; verify Pages visibility separately.
 - Retain at most three website backups.
 
 ## 2. Architecture
@@ -28,7 +37,9 @@ The installation displays a digital Advent Calendar through a building window. A
 ```mermaid
 flowchart LR
     PC[Windows PC / VS Code] -->|Git commits and pushes| Git[Private GitHub repository]
-    PC -->|npm build| Dist[Production dist folder]
+    Git -->|Push to main| Actions[GitHub Actions]
+    Actions -->|npm run build:github| Pages[GitHub Pages]
+    PC -->|deploy.ps1 / npm run build:pi| Dist[Pi production dist folder]
     Dist -->|SCP over SSH| CF[Cloudflare Zero Trust]
     PC -->|HTTPS / SSH| CF
     CF -->|Outbound tunnel connection| Pi[Raspberry Pi 5]
@@ -154,7 +165,11 @@ Typical source layout (inspect the repository for the complete tree):
 Badenhackt2026-ABB-Adventsfenster/
 ├── src/
 │   └── App.tsx
-├── public/                  # Static assets, if using Vite's default layout
+├── public/                  # Static assets
+│   └── img/
+├── .github/
+│   └── workflows/
+│       └── jekyll-gh-pages.yml
 ├── package.json
 ├── package-lock.json        # If present
 ├── vite.config.ts
@@ -171,16 +186,155 @@ Badenhackt2026-ABB-Adventsfenster/
 | dist/ | Browser-ready HTML, JavaScript, CSS and static images |
 | deploy.ps1 | Windows deployment automation |
 
-The Vite configuration uses `base: '/'` for the dedicated web hostname. The former GitHub Pages base `/Adventsfenster/` caused asset 404 errors on the Pi. Preserve other Vite settings when changing the base.
+### 5.1 Environment-specific Vite configuration
+
+The previous fixed GitHub Pages base `/Adventsfenster/` caused asset 404 errors on the Pi. The fixed root base `/` solved the Pi problem but was unsuitable for GitHub Pages. The common source now selects the base using the Vite build mode. In `vite.config.ts`, retain the existing plugins and other settings and use:
+
+```ts
+base: mode === 'github' ? '/Adventsfenster/' : '/',
+```
+
+| Target | Mode | Base path |
+|---|---|---|
+| Local development | development | `/` |
+| Raspberry Pi | production | `/` |
+| GitHub Pages | github | `/Adventsfenster/` |
+
+### 5.2 npm scripts
+
+The updated `package.json` scripts section (other dependencies unchanged):
+
+```json
+"scripts": {
+  "dev": "vite --port=3000 --host=0.0.0.0",
+  "build": "vite build",
+  "build:pi": "vite build --mode production",
+  "build:github": "vite build --mode github",
+  "preview": "vite preview",
+  "clean": "rm -rf dist",
+  "lint": "tsc --noEmit"
+}
+```
+
+The original `build` remains compatible with the Pi. On Windows:
 
 ```powershell
 npm.cmd ci       # When a valid package-lock.json exists
 npm.cmd run dev  # Local development
-npm.cmd run build
+npm.cmd run build:pi
 npm.cmd run preview
 ```
 
-Use `npm.cmd install` instead of `ci` if no lockfile exists. The `.cmd` form avoids the PowerShell npm.ps1 execution-policy issue. The build transforms TypeScript/React into optimised browser assets; it does not install a server on the Pi. Node.js is not needed on the Pi to serve the built website.
+Use `npm.cmd install` instead of `ci` if no lockfile exists. The `.cmd` form avoids the PowerShell npm.ps1 execution-policy issue. Node.js is not needed on the Pi to serve the built website. Both build commands overwrite `dist`; do not transfer a GitHub build to the Pi.
+
+### 5.3 Static image paths
+
+The inspected `src/App.tsx` already uses Vite's base URL. No image-path changes were needed:
+
+```tsx
+const base = import.meta.env.BASE_URL;
+const images = [
+  `${base}img/image1.png`,
+  `${base}img/image2.png`,
+  `${base}img/image3.png`,
+  `${base}img/image4.png`,
+  `${base}img/image5.png`,
+];
+```
+
+The start page uses `backgroundImage: ` followed by the template literal below:
+
+```tsx
+backgroundImage: `url("${import.meta.env.BASE_URL}img/start-bg.png")`,
+```
+
+Keep images in `public/img/`. Avoid hard-coded root-relative image URLs in React. Santa and reindeer are emojis and do not require image paths. The inspected application opens door 4, cycles through five pictures, and uses a 5-second start page, 5-second calendar view, 1.5-second opening animation and 20-second picture display (approximately 31.5 seconds per automatic cycle). Some comments in the source are outdated.
+
+### 5.4 GitHub Actions CI/CD
+
+Workflow: `.github/workflows/jekyll-gh-pages.yml`. The only required workflow change was replacing `npm run build` with `npm run build:github`. The following is the supplied workflow with that change applied; the final repository file was not independently fetched.
+
+```yaml
+name: Deploy Vite App to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          #cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        run: npm run build:github
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+```
+
+The build job checks out the source, installs Node.js 20 and dependencies, builds the GitHub-specific assets and uploads `dist` as a Pages artifact. The deploy job publishes that artifact after a successful build. The workflow runs on pushes to `main` or manually via workflow dispatch. Configure GitHub Pages to use GitHub Actions as its source.
+
+To verify: open the repository → Actions → latest workflow run; both `build` and `deploy` must be successful. Open Settings → Pages → Visit site and test the published calendar. GitHub deployment does not automatically update the Raspberry Pi.
+
+**Deferred security review:** the workflow still supplies `GEMINI_API_KEY` and the Vite configuration defines `process.env.GEMINI_API_KEY`. `App.tsx` does not use Gemini, but other source files have not been checked. A secret referenced by client-side code may become public in the bundle. Review all source files, remove unused Gemini configuration and rotate any exposed key. Until reviewed, avoid supplying a real secret to the frontend build. This review was postponed at the administrator's request.
+
+### 5.5 Local build verification
+
+```powershell
+npm.cmd run build:github
+Get-Content dist/index.html
+npm.cmd run preview -- --mode github
+```
+
+Open `http://localhost:4173/Adventsfenster/` (use the actual preview port). Verify background, all 24 doors, Santa/reindeer, automatic opening of door 4, all five images and loop restart. Stop preview with Ctrl+C before the next build.
+
+```powershell
+npm.cmd run build:pi
+Get-Content dist/index.html
+npm.cmd run preview
+```
+
+Open `http://localhost:4173/`. Expected asset prefixes: `/Adventsfenster/assets/` for GitHub and `/assets/` for Pi. The administrator confirmed the local GitHub preview and both published deployment targets worked on 26 November 2026.
 
 Observed output:
 
@@ -407,7 +561,7 @@ Normal workflow on Windows, from the repository root:
 .\deploy.ps1
 ```
 
-The confirmed workflow builds the site, prepares the Pi staging directory, uploads dist using SCP, backs up the live site, copies new files and checks the HTTP response. Three backups remain after cleanup. The complete original PowerShell file was not available for inspection; the following is a **reconstruction for recovery**, not a verified byte-for-byte copy. Prefer the working repository script. Review and test this example before replacing it.
+The confirmed workflow uses the Pi-specific build (`npm.cmd run build:pi`), prepares the Pi staging directory, uploads dist using SCP, backs up the live site, copies new files and checks the HTTP response. Three backups remain after cleanup. The complete original PowerShell file was not available for inspection; the following is a **reconstruction for recovery**, not a verified byte-for-byte copy. Prefer the working repository script. Review and test this example before replacing it.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -415,7 +569,7 @@ $Remote = 'advent-remote'
 Push-Location $PSScriptRoot
 try {
     Write-Host 'Building Advent Calendar...'
-    npm.cmd run build
+    npm.cmd run build:pi
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
     if (!(Test-Path 'dist/index.html')) { throw 'Missing build output' }
 
@@ -569,7 +723,10 @@ Observed baseline: CPU 58.7°C, 1.4 GiB RAM used of 7.9 GiB, 15% disk used, HTTP
 | Symptom | Diagnostic / resolution |
 |---|---|
 | Nginx 403 Forbidden | Check directory permissions 755 and file permissions 644 under site. |
-| White page / JS or CSS 404 | Verify Vite base `/`, rebuild, redeploy; inspect browser console and network requests. |
+| White page / JS or CSS 404 | Check the target-specific build and base path; rebuild and redeploy; inspect browser console and network requests. |
+| GitHub Actions build failed | Open Actions → build → failed step; verify package scripts, dependencies and workflow command. |
+| GitHub Pages deploy failed | Inspect deploy job logs and Pages source/permissions; confirm build artifact exists. |
+| Pictures missing on GitHub | Verify public/img files and import.meta.env.BASE_URL; check case-sensitive filenames and actual Pages URL. |
 | Docker permission denied | Use `sudo docker compose ...`. |
 | SSH alias not found | Check Windows `.ssh/config`, filename and Host alias; run `ssh -G advent-remote`. |
 | SSH public key denied | Verify correct username, key, authorised_keys permissions and effective sshd configuration. |
@@ -606,11 +763,13 @@ The Hisense timer switches the display on and off. The Pi remains running. Check
 
 ### Updating the website
 
-1. Create a Git branch if appropriate; edit and test locally.
-2. Commit and push changes to the private repository; merge after validation.
-3. Run `./deploy.ps1` in PowerShell from the intended source version.
-4. Verify HTTPS preview, local HTTP status and kiosk content.
-5. Confirm backup count and reload kiosk if required.
+1. Create a Git branch if appropriate; edit and test locally with `npm.cmd run dev`.
+2. Test the GitHub-specific build and preview if changing paths or build configuration.
+3. Commit and push source changes using GitHub Desktop; merge into main after validation. Do not commit generated dist, node_modules, secrets or private keys.
+4. Verify both GitHub Actions jobs and the published Pages website.
+5. Run `./deploy.ps1` in PowerShell from the same source revision. The script builds the Pi version before transfer.
+6. Verify HTTPS preview, local HTTP status and kiosk content.
+7. Confirm backup count and reload kiosk if required. Record the deployed commit for troubleshooting. No manual base-path changes are necessary.
 
 ### Restarting services
 
@@ -631,6 +790,9 @@ Reinstall Raspberry Pi OS Desktop; restore SSH/security, Docker, Compose, deskto
 
 Confirmed during the project: website, deployment, three-backup retention, remote SSH, remote monitoring, kiosk startup, display timer and corrected resolution script. The following combined scenarios should still be verified before unattended operation:
 
+- [x] Local GitHub-specific preview passed all six functional checks.
+- [x] Published GitHub Pages and Raspberry Pi deployments confirmed working by administrator.
+- [ ] Review Gemini API key exposure and GitHub Pages visibility.
 - [ ] Pi reboot while TV is on: Chromium and Full HD restored.
 - [ ] TV off/on while Pi stays running: Full HD restored within the polling interval after the display becomes available.
 - [ ] Scheduled TV shutdown and next startup: correct HDMI input and content.
@@ -657,6 +819,9 @@ Confirmed during the project: website, deployment, three-backup retention, remot
 
 | Task | Command / location |
 |---|---|
+| GitHub build | Windows: `npm.cmd run build:github` |
+| Pi build | Windows: `npm.cmd run build:pi` |
+| GitHub deployment | Push to main; verify Actions and Settings → Pages |
 | Deploy website | Windows: `./deploy.ps1` |
 | Remote shell | Windows: `ssh advent-remote` |
 | Remote status | Windows: `ssh advent-remote /opt/advent-calendar/scripts/status.sh` |
@@ -671,7 +836,7 @@ Confirmed during the project: website, deployment, three-backup retention, remot
 
 ## 19. References and source of truth
 
-This document is based on the project conversation and observed command outputs through 26 November 2026. The actual Git repository, Raspberry Pi configuration and Cloudflare dashboard take precedence over reconstructed examples.
+This document is based on the project conversation and observed command outputs through 26 November 2026. Version 1.1 also uses the supplied package.json, jekyll-gh-pages.yml and App.tsx, the agreed configuration changes and the administrator’s successful deployment tests. The actual Git repository, Raspberry Pi configuration and Cloudflare dashboard take precedence over reconstructed examples.
 
 Useful upstream documentation (reference links, not independently revalidated for this edition):
 
@@ -679,6 +844,8 @@ Useful upstream documentation (reference links, not independently revalidated fo
 - Docker Compose: https://docs.docker.com/compose/
 - Nginx: https://nginx.org/en/docs/
 - Vite: https://vite.dev/guide/
+- GitHub Actions: https://docs.github.com/en/actions
+- GitHub Pages: https://docs.github.com/en/pages
 - Cloudflare Tunnel: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/
 - Hisense DM66 series manual: https://www.hisense-b2b.com/en/Attachment/DownloadFile?downloadId=1040
 
