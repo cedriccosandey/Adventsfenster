@@ -56,8 +56,9 @@ const SantaSleigh = () => (
     </div>
     <div className="relative text-5xl md:text-7xl">
       {/* Santa is positioned absolutely to sit "inside" the sleigh */}
-      <span className="absolute bottom-3 md:bottom-5 right-0 md:-right-1 text-4xl md:text-5xl z-0">🎅</span>
-      <span className="relative z-10">🛷</span>
+      <span
+  className="absolute text-4xl md:text-5xl"  style={{bottom: '75%',right: '15%',zIndex: 2,lineHeight: 1}}>🎅</span>
+      <span className="relative z-0">🛷</span>
     </div>
   </div>
 );
