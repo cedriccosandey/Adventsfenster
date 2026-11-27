@@ -78,60 +78,29 @@ body {
   animation: gallop 0.8s infinite ease-in-out;
 }
 
-/* Traditional wooden Advent windows — no image assets required. */
-.advent-window {
-  position: relative;
-  aspect-ratio: 1 / 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 7px solid #66402a;
-  border-radius: 10px;
-  background: linear-gradient(90deg, #63321f 0%, #9a5233 12%, #6c3424 48%, #a65d3b 88%, #63321f 100%);
-  box-shadow: inset 0 0 0 3px #b27a4e, inset 0 0 18px #2c130e, 0 8px 18px #0008;
-  color: #fff1cc;
-  isolation: isolate;
-  overflow: visible;
-}
-.advent-window:nth-child(3n+2) { background: linear-gradient(90deg, #173b32, #2b6450 18%, #173f35 82%, #102e28); }
-.advent-window:nth-child(3n) { background: linear-gradient(90deg, #5b241f, #9c342b 18%, #6e2824 82%, #481d1a); }
-.advent-window__panel {
-  position: absolute;
-  inset: 9px;
-  border: 2px solid #c18a55;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 3px #0004, inset 0 0 22px #0005;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-}
-.advent-window__number {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(1.8rem, 3.3vw, 3.4rem);
-  line-height: 1;
-  font-weight: bold;
-  color: #fff0c6;
-  text-shadow: 0 2px 3px #28100e, 0 0 10px #ffbd5280;
-}
-.advent-window__ornament { font-size: clamp(1rem, 1.8vw, 1.6rem); color: #ffd58b; text-shadow: 0 0 8px #ffc45c; }
-.advent-window__snow {
-  position: absolute;
-  z-index: 3;
-  top: -9px;
-  left: -5px;
-  right: -5px;
-  height: 12px;
-  border-radius: 80% 80% 40% 40%;
-  background: #f7fbff;
-  box-shadow: 0 3px 5px #d9ecff9c;
-  pointer-events: none;
-}
-.advent-window__lights { position: absolute; z-index: 4; top: 7px; font-size: 11px; color: #ffe8a4; text-shadow: 0 0 7px #ffc44a; pointer-events: none; }
-.advent-window__knob { position: absolute; right: 9px; top: 55%; width: 8px; height: 8px; border-radius: 50%; background: #eec67a; box-shadow: 0 0 4px #ffda7d; }
-.advent-window__sill { position: absolute; z-index: 3; bottom: -8px; left: -7px; right: -7px; height: 11px; border-radius: 3px 3px 7px 7px; background: linear-gradient(#f8fcff 0 55%, #c4d9e5); pointer-events: none; }
-.advent-window--active { cursor: pointer; border-color: #e7b450; box-shadow: 0 0 18px #ffd36d, 0 0 35px #ffc34c88, inset 0 0 12px #ffe0a2; }
-.advent-window--active:hover, .advent-window--active:focus-visible { outline: 3px solid #ffedaa; outline-offset: 3px; }
-.advent-window--inactive { cursor: default; }
-@media (max-width: 480px) { .advent-window { border-width: 5px; } .advent-window__panel { inset: 6px; } }
+
+/* Christmas chalet: calendar only. Start page and modal keep their styles. */
+.christmas-scene { position:relative; isolation:isolate; height:100vh; height:100dvh; overflow:hidden; display:flex; align-items:center; justify-content:center; background:radial-gradient(ellipse at 70% 10%,#344d69,#0b172d 65%); }
+.winter-landscape { position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:-1; }
+.winter-moon { position:absolute; top:5%; right:7%; width:clamp(35px,6vw,100px); aspect-ratio:1; border-radius:50%; background:#fff1c8; box-shadow:0 0 50px #ffe6a666; }
+.winter-hills { position:absolute; bottom:-12%; left:-10%; width:120%; height:32%; border-radius:50% 50% 0 0; background:linear-gradient(#e6f0fa,#8ca9c2); box-shadow:0 -25px 0 #b4c9dc55; }
+.winter-tree { position:absolute; bottom:6%; width:12vw; height:33vh; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; filter:drop-shadow(0 5px 8px #0006); }
+.winter-tree i { display:block; width:100%; height:39%; margin-top:-12%; background:linear-gradient(150deg,#e3edf3 0 24%,#245a45 25%,#10372d 80%); clip-path:polygon(50% 0,100% 100%,0 100%); }
+.winter-tree i:nth-of-type(1){width:65%}.winter-tree i:nth-of-type(2){width:83%}.winter-tree span{color:#ffda79;font-size:clamp(16px,3vw,42px);z-index:1;text-shadow:0 0 15px #ffbf42;}
+.tree-0{left:0}.tree-1{right:0}.tree-2{left:8%;bottom:10%;transform:scale(.65);z-index:-1}.tree-3{right:8%;bottom:10%;transform:scale(.65);z-index:-1}
+.chalet { position:relative; z-index:10; width:min(82vw, 135vh, 1500px); height:90vh; height:90dvh; display:flex; flex-direction:column; filter:drop-shadow(0 12px 18px #0008); }
+.chalet-roof { flex:0 0 19%; display:flex; align-items:center; justify-content:center; background:repeating-linear-gradient(0deg,#38272a 0 10px,#493238 11px 20px); clip-path:polygon(8% 0,92% 0,100% 100%,0 100%); border-top:clamp(5px,1.2vh,14px) solid #f2f7fc; padding:1vh 8%; }
+.chalet-sign { text-align:center; color:#fff0ce; background:#261b1a; border:2px solid #c9a366; border-radius:8px; padding:.5vh 2vw; box-shadow:0 0 20px #ffc46b33; }
+.chalet-sign h1 { font-size:clamp(12px, min(3vw,4.5vh),56px); font-weight:800; line-height:1.15; text-transform:uppercase; }
+.chalet-sign h2 { font:italic clamp(12px,min(2.2vw,3.2vh),36px)/1.2 Georgia,serif; color:#e9c68b; }
+.chalet-wall { flex:1; min-height:0; margin:0 3%; position:relative; padding:3vh 2.5% 2vh; border:clamp(3px,.6vw,9px) solid #3d271d; border-bottom:8px solid #e9f2f8; background:repeating-linear-gradient(0deg,transparent 0 22px,#39251d55 23px 25px),linear-gradient(90deg,#65432f,#976b4b 50%,#65432f); }
+.chalet-garland { position:absolute; top:0; left:0; right:0; height:3vh; pointer-events:none; }.chalet-garland svg{width:100%;height:100%;filter:drop-shadow(0 0 3px #ffcf78);}
+.chalet-grid { height:100%; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); grid-template-rows:repeat(4,minmax(0,1fr)); gap:clamp(5px,1.6vh,18px) clamp(5px,1.4vw,22px); }
+.advent-window { position:relative; min-width:0; min-height:0; display:flex; align-items:center; justify-content:center; isolation:isolate; }
+.advent-window__panel { position:absolute; inset:0 18% 5%; border:clamp(2px,.4vw,6px) solid #40271d; border-radius:45% 45% 4px 4px / 32% 32% 4px 4px; background:linear-gradient(90deg,transparent 47%,#664326 48% 52%,transparent 53%),linear-gradient(0deg,transparent 48%,#664326 49% 53%,transparent 54%),radial-gradient(ellipse at 50% 40%,#ffe2a0,#b66a2d 85%); box-shadow:inset 0 0 12px #713b22,0 0 10px #ffc36a44; display:flex; align-items:center; justify-content:center; }
+.chalet-shutter { position:absolute; top:14%; bottom:8%; width:18%; border:2px solid #39271e; border-radius:3px; background:repeating-linear-gradient(0deg,#21483b 0 7px,#38634d 8px 11px); box-shadow:inset 0 0 0 2px #b18a5266; }.chalet-shutter.left{left:0}.chalet-shutter.right{right:0}.advent-window:nth-child(3n) .chalet-shutter{background:repeating-linear-gradient(0deg,#6c302b 0 7px,#91453a 8px 11px);}
+.advent-window__number { font:bold clamp(12px,min(3.3vw,6vh),68px)/1 Georgia,serif; color:#fff3d2; background:#38241be8; border:1px solid #e2b86c; border-radius:50%; width:1.45em; height:1.45em; display:grid; place-items:center; text-shadow:0 2px 3px #000; }
+.advent-window__sill { position:absolute; bottom:0; left:10%; right:10%; height:7%; border-radius:50% 50% 4px 4px; background:linear-gradient(#fff,#d5e6ef); box-shadow:0 3px 4px #0005; }
+.advent-window--active { cursor:pointer; }.advent-window--active .advent-window__panel{border-color:#ffe5a0;background:radial-gradient(#fffbd6,#ffc54d 75%);animation:chalet-glow 1.8s ease-in-out infinite alternate;}.advent-window--active .advent-window__number{background:#73501d;}
+@keyframes chalet-glow{from{box-shadow:0 0 12px #ffd36d}to{box-shadow:0 0 30px #ffcf58,0 0 48px #ffb83b88}}
+@media (orientation:portrait){.chalet{width:96vw;height:85dvh}.chalet-grid{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(6,minmax(0,1fr));}.chalet-sign h1{font-size:5vw}.chalet-sign h2{font-size:4vw}.advent-window__number{font-size:5vw}}

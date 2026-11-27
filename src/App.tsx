@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Star } from 'lucide-react';
+import { X } from 'lucide-react';
 
 // Array of 5 images that will rotate every 5 minutes for door 4
 // Place your images in the /public/img/ directory
@@ -139,28 +139,29 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen p-4 md:p-8 bg-gradient-to-b from-slate-900 via-abb-dark to-slate-900 relative overflow-hidden">
+    <div className="christmas-scene">
+      <div className="winter-landscape" aria-hidden="true">
+        <div className="winter-moon" />
+        <div className="winter-hills" />
+        {[0, 1, 2, 3].map(i => <div key={i} className={`winter-tree tree-${i}`}><span>★</span><i/><i/><i/></div>)}
+      </div>
       <Snowflakes />
       <SantaSleigh />
-      
-      <div className="relative z-10">
-        {/* Header */}
-        <header className="max-w-6xl mx-auto mb-12 text-center pt-8">
-          <div className="flex items-center justify-center gap-3 mb-4">
-            <Star className="text-yellow-400 w-8 h-8 md:w-10 md:h-10 fill-yellow-400 animate-pulse" />
-            <h1 className="text-4xl md:text-6xl font-black text-white tracking-tight uppercase drop-shadow-lg">
-              <span className="text-abb-red">ABB</span> Technikerschule
-            </h1>
-            <Star className="text-yellow-400 w-8 h-8 md:w-10 md:h-10 fill-yellow-400 animate-pulse" />
+      <div className="chalet">
+        <header className="chalet-roof">
+          <div className="chalet-sign">
+            <h1>ABB Technikerschule</h1>
+            <h2>Adventskalender</h2>
           </div>
-          <h2 className="text-3xl md:text-4xl font-serif italic text-gray-200 tracking-wide drop-shadow-md">
-            Adventskalender
-          </h2>
         </header>
-
-        {/* Calendar Grid */}
-        <main className="max-w-5xl mx-auto pb-12">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 md:gap-6">
+        <main className="chalet-wall">
+          <div className="chalet-garland" aria-hidden="true">
+            <svg viewBox="0 0 600 24" preserveAspectRatio="none">
+              <path d="M0 2 Q50 40 100 2 T200 2 T300 2 T400 2 T500 2 T600 2" fill="none" stroke="#174b35" strokeWidth="8" />
+              {Array.from({length: 48}, (_, i) => <circle key={i} cx={i*12.5+5} cy={4+18*Math.abs(Math.sin((i*12.5+5)*Math.PI/100))} r="2.5" fill={i%3===0?'#ed7962':'#ffe19a'} />)}
+            </svg>
+          </div>
+          <div className="chalet-grid">
             {displayOrder.map((dayNumber) => {
               const isClickable = dayNumber === 4;
               
@@ -183,28 +184,11 @@ export default function App() {
                   whileHover={isClickable && animatingDoor !== dayNumber ? { scale: 1.05, rotate: Math.random() * 4 - 2 } : {}}
                   whileTap={isClickable && animatingDoor !== dayNumber ? { scale: 0.95 } : {}}
                 >
-                  {/* Festive corner accent */}
-                  {isClickable && (
-                    <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-br from-transparent to-red-50 opacity-50 pointer-events-none" />
-                  )}
-                  
-                  <div className="advent-window__snow" aria-hidden="true" />
-
-                  <div className="advent-window__lights" aria-hidden="true">
-                    ✦ · ✦ · ✦
-                  </div>
-
+                  <div className="chalet-shutter left" aria-hidden="true" />
+                  <div className="chalet-shutter right" aria-hidden="true" />
                   <div className="advent-window__panel">
-                    <span className="advent-window__number">
-                      {dayNumber}
-                    </span>
-
-                    <span className="advent-window__ornament" aria-hidden="true">
-                      {['✶', '❄', '★', '✦', '❅', '✧'][dayNumber % 6]}
-                    </span>
+                    <span className="advent-window__number">{dayNumber}</span>
                   </div>
-
-                  <div className="advent-window__knob" aria-hidden="true" />
                   <div className="advent-window__sill" aria-hidden="true" />
                 </motion.div>
               );
