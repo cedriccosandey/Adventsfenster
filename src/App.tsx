@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, Star } from 'lucide-react';
 
-// Array of 10 images that will rotate every 5 minutes for door 5
+// Array of 5 images that will rotate every 5 minutes for door 4
 // Place your images in the /public/img/ directory
 const base = import.meta.env.BASE_URL;
 const images = [
@@ -11,6 +11,11 @@ const images = [
   `${base}img/image3.png`,
   `${base}img/image4.png`,
   `${base}img/image5.png`,
+  `${base}img/image6.png`,
+  `${base}img/image7.png`,
+  `${base}img/image8.png`,
+  `${base}img/image9.png`,
+  `${base}img/image10.png`,
 ];
 
 
@@ -82,13 +87,13 @@ export default function App() {
     }
   }, [images.length]);
 
-  // Auto-restart the loop 20 seconds after the door is opened
+  // Auto-restart the loop 10 seconds after the door is opened
   useEffect(() => {
     if (selectedDay === 4) {
       const timer = setTimeout(() => {
         setSelectedDay(null);
         setShowStartPage(true);
-      }, 20 * 1000); 
+      }, 10 * 1000); 
       return () => clearTimeout(timer);
     }
   }, [selectedDay]);
@@ -103,7 +108,7 @@ export default function App() {
     }
   }, [showStartPage]);
 
-  // Auto-open door 5 after 10 seconds on the calendar view
+  // Auto-open door 4 after 10 seconds on the calendar view
   useEffect(() => {
     if (!showStartPage && selectedDay === null && animatingDoor === null) {
       const timer = setTimeout(() => {
