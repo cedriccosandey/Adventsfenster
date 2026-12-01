@@ -206,16 +206,13 @@ export default function App() {
             <div className="fixed inset-0 flex items-center justify-center z-50 p-4 md:p-8 pointer-events-none">
               <motion.div
                 layoutId={`door-${selectedDay}`}
-                className="bg-white w-auto max-w-[95vw] h-auto max-h-[95vh] rounded-2xl shadow-2xl overflow-hidden flex flex-col pointer-events-auto border-4 border-abb-red"
+                className="bg-[#12382b] w-auto max-w-[95vw] h-auto max-h-[95vh] rounded-2xl shadow-2xl overflow-hidden flex flex-col pointer-events-auto border-4 border-[#d4af37]"
               >
                 {/* Modal Header */}
-                <div className="flex items-center justify-between p-4 md:px-6 border-b border-gray-100 bg-white">
+                <div className="flex items-center justify-between p-4 md:px-6 border-b border-[#d4af37] bg-[#12382b]">
                   <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full bg-abb-red text-white flex items-center justify-center font-bold text-xl shadow-inner">
-                      {selectedDay}
-                    </div>
-                    <h3 className="text-xl font-bold text-abb-dark font-serif">
-                      Das Team von ABB TS wünscht allen ein wunderschönes Jahresende!
+                    <h3 className="text-xl font-bold text-[#ffe6a7] font-serif">
+                      ✦ Das Team von ABB TS wünscht allen ein wunderschönes Jahresende! ✦
                     </h3>
                   </div>
                   <button
@@ -228,7 +225,7 @@ export default function App() {
                 </div>
                 
                 {/* Modal Body (Image) */}
-                <div className="flex-1 w-auto h-auto bg-gray-50 relative flex items-center justify-center p-4 overflow-hidden">
+                <div className="flex-1 w-auto h-auto bg-[#12382b] relative flex items-center justify-center p-3 overflow-hidden">
                   <img
                     src={currentImageUrl}
                     alt={`Inhalt für Türchen ${selectedDay}`}
