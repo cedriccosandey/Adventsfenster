@@ -211,7 +211,7 @@ export default function App() {
                 {/* Modal Header */}
                 <div className="flex items-center justify-between p-4 md:px-6 border-b border-[#d4af37] bg-[#12382b]">
                   <div className="flex items-center gap-4">
-                    <h3 className="text-xl font-bold text-[#ffe6a7] font-serif">
+                    <h3 className="text-[clamp(20px,2.2vw,42px)] font-bold text-[#ffe6a7] font-serif text-center">
                       ✦ Das Team von ABB TS wünscht allen ein wunderschönes Jahresende! ✦
                     </h3>
                   </div>
