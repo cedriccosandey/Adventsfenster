@@ -2,22 +2,14 @@ import { useState, useEffect, useCallback } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 
-// Array of 5 images that will rotate every 5 minutes for door 4
+// Array of 20 images that will rotate every 5 minutes for door 4
 // Place your images in the /public/img/ directory
-const base = import.meta.env.BASE_URL;
-const images = [
-  `${base}img/image1.png`,
-  `${base}img/image2.png`,
-  `${base}img/image3.png`,
-  `${base}img/image4.png`,
-  `${base}img/image5.png`,
-  `${base}img/image6.png`,
-  `${base}img/image7.png`,
-  `${base}img/image8.png`,
-  `${base}img/image9.png`,
-  `${base}img/image10.png`,
-];
 
+const base = import.meta.env.BASE_URL;
+const images = Array.from(
+  { length: 20 },
+  (_, i) => `${base}img/image${i + 1}.png`
+);
 
 // Scrambled order typical for advent calendars
 const displayOrder = [
