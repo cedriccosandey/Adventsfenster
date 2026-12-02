@@ -4,10 +4,10 @@
 
 | Field | Value |
 |---|---|
-| Version | 1.1 |
-| Date | 26 November 2026 |
+| Version | 1.2 |
+| Date | 2 December 2026 |
 | System | Advent digital window |
-| Status | Both deployment targets tested successfully; final unattended acceptance tests recommended |
+| Status | Operational acceptance and public Wi-Fi security tests passed; updated full-system backup pending |
 | Audience | System administrator / project maintainer |
 
 > This document reconstructs the installation from the project discussions and successful tests. It is not a live audit of the Raspberry Pi or repository. Where exact configuration files were not available, examples are explicitly identified. Never commit credentials, private keys or tunnel tokens.
@@ -18,6 +18,8 @@
 |---|---|---|
 | 1.0 | 26 November 2026 | Initial installation and operations documentation |
 | 1.1 | 26 November 2026 | Common source code, environment-specific builds, GitHub Pages CI/CD and Raspberry Pi deployment; both targets confirmed working by administrator |
+
+| 1.2 | 2 December 2026 | Public Wi-Fi hardening, dedicated Ethernet recovery, Cloudflare policy verification, reboot acceptance, tested SD-card recovery and physical-security decision |
 
 ## 1. Purpose and requirements
 
@@ -42,6 +44,8 @@ flowchart LR
     PC -->|deploy.ps1 / npm run build:pi| Dist[Pi production dist folder]
     Dist -->|SCP over SSH| CF[Cloudflare Zero Trust]
     PC -->|HTTPS / SSH| CF
+    PC -->|Direct Ethernet / SSH| Pi
+    WiFi[Public Wi-Fi clients] -->|Direct SSH and ping blocked| FW[UFW firewall]
     CF -->|Outbound tunnel connection| Pi[Raspberry Pi 5]
     subgraph PiHost[Raspberry Pi OS Desktop]
       Pi --> SSH[OpenSSH]
@@ -62,7 +66,7 @@ The browser on the Pi accesses the local website directly; it does not depend on
 
 | Component | Configuration |
 |---|---|
-| Computer | Raspberry Pi 5, approximately 8 GiB RAM |
+| Computer | Raspberry Pi 5, approximately 8 GiB RAM; second Pi tested as cold standby |
 | Storage | microSD; approximately 58 GiB filesystem observed |
 | Operating system | Raspberry Pi OS Desktop, Debian 13 Trixie, ARM64 |
 | Desktop compositor | labwc / Wayland |
@@ -134,26 +138,127 @@ sudo sshd -T | grep -E 'pubkeyauthentication|passwordauthentication|kbdinteracti
 sudo systemctl reload ssh
 ```
 
-Keep the original SSH session open while testing a second session. The exact current SSH drop-in file was not captured.
+Keep the original SSH session open while testing a second session. Root login was explicitly disabled in `/etc/ssh/sshd_config.d/00-hardening.conf` using `PermitRootLogin no`. Effective public-key, password and keyboard-interactive settings were verified on 2 December 2026. Other drop-in contents were not captured.
 
-### 4.3 Firewall
+### 4.3 Dedicated Ethernet maintenance network
 
-The installation previously allowed SSH on TCP 22 from any source at the Pi firewall because the local administrator IP changes. No router port forwarding is required. Verify the current rules:
+The Pi uses `wlan0` for internet connectivity and Cloudflare, and `eth0` for direct emergency maintenance. No router or switch is needed for the direct cable connection.
+
+| Setting | Raspberry Pi eth0 | Windows Ethernet adapter |
+|---|---|---|
+| IPv4 | 192.168.250.1 | 192.168.250.2 |
+| Subnet mask | /24 | 255.255.255.0 |
+| Gateway / DNS | None | None |
+| IPv6 | Disabled | Not required |
+
+The existing NetworkManager profile is `netplan-eth0`. Reproduction commands consistent with the verified configuration (run with a working recovery path):
 
 ```bash
-sudo ufw status verbose
+sudo nmcli connection modify netplan-eth0 ipv4.method manual ipv4.addresses 192.168.250.1/24 ipv4.gateway "" ipv4.dns "" ipv4.never-default yes ipv6.method disabled
+sudo nmcli connection up netplan-eth0
+sudo netplan get ethernets
+ip -br addr show eth0
 ```
 
-Initial configuration, if rebuilding:
+The configuration was verified in Netplan and survived the reboot acceptance test. On Windows use Win+R → `ncpa.cpl` → Ethernet adapter properties → IPv4 properties; enter the address and mask above, leaving gateway and DNS empty. Restore DHCP afterwards if that adapter is needed on another network. Avoid overlapping subnets.
+
+```powershell
+ping 192.168.250.1
+ssh adventadmin@192.168.250.1
+```
+
+### 4.4 UFW firewall – final configuration
+
+Keep both authorised SSH sessions open when changing rules. Add the Ethernet exception before deleting the old unrestricted rule. Cloudflare reaches SSH through localhost and uses an outbound tunnel; no inbound Wi-Fi SSH exception is required.
 
 ```bash
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
-sudo ufw allow 22/tcp
-sudo ufw enable
+sudo ufw default deny routed
+sudo ufw allow in on eth0 from 192.168.250.2 to any port 22 proto tcp
+sudo ufw delete allow 22/tcp
+sudo ufw status verbose
 ```
 
-Restrict direct LAN SSH further if practical, after testing Cloudflare SSH and preserving a recovery path. Do not expose TCP 8080 or 22 through the internet router. Docker publishes the web port only on loopback.
+The delete command applies when the previous unrestricted rule exists. UFW is active, logging is low, and the only displayed user allow rule is TCP 22 on eth0 from 192.168.250.2. No unrestricted IPv4 or IPv6 SSH rule remains. Do not expose ports 22 or 8080 through the router. On a fresh installation enable UFW only after confirming the recovery path and required rules.
+
+### 4.5 Block incoming Wi-Fi ping (IPv4 and IPv6)
+
+Back up the files before editing (do not overwrite the original backups on subsequent changes):
+
+```bash
+sudo cp /etc/ufw/before.rules /etc/ufw/before.rules.bak
+sudo cp /etc/ufw/before6.rules /etc/ufw/before6.rules.bak
+```
+
+In `/etc/ufw/before.rules`, insert the DROP rule immediately before the existing general echo-request ACCEPT rule:
+
+```text
+-A ufw-before-input -i wlan0 -p icmp --icmp-type echo-request -j DROP
+-A ufw-before-input -p icmp --icmp-type echo-request -j ACCEPT
+```
+
+In `/etc/ufw/before6.rules` use the corresponding ordering:
+
+```text
+-A ufw6-before-input -i wlan0 -p icmpv6 --icmpv6-type echo-request -j DROP
+-A ufw6-before-input -p icmpv6 --icmpv6-type echo-request -j ACCEPT
+```
+
+Preserve essential ICMP rules, including IPv6 neighbour discovery. Validate and reload:
+
+```bash
+sudo iptables-restore --test /etc/ufw/before.rules
+sudo ip6tables-restore --test /etc/ufw/before6.rules
+sudo ufw reload
+sudo iptables -L ufw-before-input -n -v
+sudo ip6tables -L ufw6-before-input -n -v
+```
+
+Both rules were observed active; IPv4 DROP counter increased and Windows ping timed out. IPv6 DROP rule was installed but a separate IPv6 ping test was not documented. These rules are not shown by `ufw status`. Existing connection-tracking accept rules precede these rules; the observed test confirms blocking of new IPv4 echo requests. The Pi remains discoverable through ARP or IPv6 neighbour discovery.
+
+Recovery if needed, using the original backups:
+
+```bash
+sudo cp /etc/ufw/before.rules.bak /etc/ufw/before.rules
+sudo cp /etc/ufw/before6.rules.bak /etc/ufw/before6.rules
+sudo ufw reload
+```
+
+### 4.6 Disable unnecessary services
+
+Reverse systemd dependencies were reviewed and no NFS mounts were present. Avahi and RPCBind were disabled, not uninstalled:
+
+```bash
+sudo systemctl disable --now avahi-daemon.service avahi-daemon.socket
+findmnt -t nfs,nfs4
+sudo systemctl disable --now rpcbind.socket rpcbind.service
+systemctl is-active avahi-daemon.service avahi-daemon.socket rpcbind.service rpcbind.socket
+systemctl is-enabled avahi-daemon.service avahi-daemon.socket rpcbind.service rpcbind.socket
+sudo ss -tulnp
+```
+
+Expected: four inactive and four disabled results; no listeners on UDP 5353 or TCP/UDP 111. If a socket remains active, stop it and its service explicitly. `advent-pi.local` discovery is no longer expected to work; use the static Ethernet address or Cloudflare alias. Dependency checks do not prove absence of runtime consumers; the application was tested successfully after disabling both services.
+
+Recovery if required:
+
+```bash
+sudo systemctl enable --now avahi-daemon.service avahi-daemon.socket
+sudo systemctl enable --now rpcbind.service rpcbind.socket
+```
+
+### 4.7 Verified network exposure
+
+| Service | Binding / port | Status |
+|---|---|---|
+| SSH | All IPv4/IPv6 interfaces, TCP 22 | UFW restricts direct access to maintenance PC |
+| Nginx Docker proxy | 127.0.0.1:8080 | Local only |
+| Cloudflared metrics | 127.0.0.1:20241 (observed) | Local only |
+| Containerd | 127.0.0.1, dynamic TCP port | Local only |
+| Cloudflared tunnel | Dynamic UDP sockets | Operational; no inbound allow rule needed |
+| Avahi / RPCBind | 5353 / 111 | No listeners observed |
+
+The administrator confirmed final public Wi-Fi connectivity and reboot acceptance. No live external port scan or independent IPv6 ping test was performed.
 
 ## 5. Development repository and build process
 
@@ -440,7 +545,7 @@ sudo journalctl -u cloudflared -n 50 --no-pager
 
 The placeholder must be replaced with the secret supplied by Cloudflare. Do not run the installation command again on a working connector. Confirm the tunnel is Healthy in the dashboard.
 
-Add the two published application routes shown above. Configure self-hosted Access applications for both hostnames, with Allow policies restricted to the authorised administrator identity and an appropriate login method. Verify unauthorised users cannot reach either service. Exact policy names, identity provider and session durations were not captured; inspect the dashboard rather than assuming these settings.
+Add the two published application routes shown above. Configure self-hosted Access applications for both hostnames, with Allow policies restricted to the authorised administrator identity and an appropriate login method. Verify unauthorised users cannot reach either service. The website Access application was verified on 2 December 2026: entire `advent.abbtsif.ch` hostname, one Allow policy named `Cedric`, one individual email identity, 24-hour session duration, no Bypass policy shown and browser rendering disabled. The administrator also confirmed the SSH Access policy is correct. The shared policy is used by seven applications; avoid changing it globally without reviewing the impact. MFA and the exact identity provider were not independently verified. GitHub Pages visibility remains a separate matter.
 
 ### 8.2 Windows SSH client
 
@@ -472,7 +577,7 @@ systemctl get-default
 pgrep -a labwc
 ```
 
-Expected target: `graphical.target`. Autologin is a deliberate physical-security trade-off for unattended operation. Protect access to the Pi, keyboard and USB ports.
+Expected target: `graphical.target`. Autologin is a deliberate physical-security trade-off for unattended operation. Protect access to the Pi, keyboard and USB ports. On 2 December 2026 the administrator explicitly accepted the existing `adventadmin` desktop autologin because the installation is accessible only to a restricted group of people. Exiting Chromium (e.g. Alt+F4 with a keyboard) does not require authentication and may expose the administrator desktop. A separate unprivileged kiosk account, shortcut restrictions and automatic Chromium restart were considered but deliberately deferred. Kiosk mode is not a security boundary.
 
 The working autostart file is `~/.config/labwc/autostart`:
 
@@ -716,7 +821,7 @@ ssh advent-remote /opt/advent-calendar/scripts/status.sh
 
 The remote test succeeded without a sudo prompt. If permissions change, a failed Docker inspect can be reported as NOT RUNNING even when the container is healthy; verify with an interactive sudo command. The script checks process/service presence, not end-to-end tunnel health or actual TV output.
 
-Observed baseline: CPU 58.7°C, 1.4 GiB RAM used of 7.9 GiB, 15% disk used, HTTP 200 and all monitored services running. These are historical readings, not guaranteed operating values.
+Observed baseline: CPU 58.7°C, 1.4 GiB RAM used of 7.9 GiB, 15% disk used, HTTP 200 and all monitored services running. On 2 December 2026 after service hardening: CPU 60.4°C, 1.3 GiB RAM used of 7.9 GiB, 16% disk used, HTTP 200 and all monitored services running. These are historical readings, not guaranteed operating values.
 
 ## 14. Troubleshooting reference
 
@@ -730,11 +835,14 @@ Observed baseline: CPU 58.7°C, 1.4 GiB RAM used of 7.9 GiB, 15% disk used, HTTP
 | Docker permission denied | Use `sudo docker compose ...`. |
 | SSH alias not found | Check Windows `.ssh/config`, filename and Host alias; run `ssh -G advent-remote`. |
 | SSH public key denied | Verify correct username, key, authorised_keys permissions and effective sshd configuration. |
+| Ethernet SSH timeout | Check cable, static IPs, `ip -br addr show eth0`, Windows `Test-NetConnection 192.168.250.1 -Port 22` and UFW logs. Do not reopen Wi-Fi SSH. |
+| Wi-Fi ping times out | Expected after hardening; use Ethernet or Cloudflare for health checks. |
+| `.local` hostname fails | Expected after Avahi is disabled; use static Ethernet IP or Cloudflare alias. |
 | Deployment `$'\\r'` errors | Windows CRLF transported into Linux Bash; normalise line endings. |
 | PowerShell error at triple backticks | Remove Markdown fences from deploy.ps1. |
 | Deployment claims success despite errors | Check native command exit codes and use `bash -se`. |
 | Santa/reindeer rendering differs | Install Noto Color Emoji; check React positioning and layering. |
-| Keyring authentication popup | Verify kiosk password-store flag and dedicated autologin profile. |
+| Keyring authentication popup | Verify kiosk password-store flag and existing adventadmin autologin profile. |
 | Calendar too small | Check current mode; restore 1920x1080 at 60 Hz. |
 | `[[ : not found` / `[[: not found` | Use the POSIX shell version of display.sh. |
 | Resolution script fails | Inspect `/tmp/display.log`, process, current output and graphical environment. |
@@ -782,23 +890,48 @@ sudo reboot
 
 These are separate recovery options, not a routine sequence. Restarting cloudflared or rebooting interrupts remote access temporarily. Avoid doing so without a recovery path.
 
+### Full-system SD card backup and cold standby
+
+A complete SD card image was successfully created with Win32 Disk Imager on Windows and restored to another card. The administrator confirmed operation on two different Raspberry Pis. This backup predates the 2 December security hardening; refreshing it is explicitly deferred.
+
+Procedure for the next backup:
+
+1. Shut down the primary Pi cleanly (`sudo poweroff`), wait for shutdown, disconnect power and remove the microSD card.
+2. Insert the card into the Windows reader. Cancel any Windows request to format Linux partitions.
+3. Open Win32 Disk Imager; select the correct card drive letter and a new `.img` output path (e.g. `C:\backup\Advent-Pi-2026-12-02.img`). Check free disk space for the entire card.
+4. Leave Read Only Allocated Partitions unchecked for a full-device image. Click Read (German UI: Lesen). Wait for success.
+5. Safely remove the source card and return it to the primary Pi. Insert the spare card, select its correct drive letter and the saved image. The target must have at least the same actual capacity in bytes.
+6. Click Write (German UI: Schreiben). **This overwrites the selected device.** Verify the drive letter carefully. Use Verify Only if available after writing.
+7. Shut down the primary Pi before booting the cloned standby. Test local display, Ethernet SSH, Cloudflare SSH, website and firewall settings. Power off the standby afterwards and return the primary to service.
+
+Keep the previous known-good image until the new image and spare card are tested. Store images securely: they contain Wi-Fi credentials, SSH host keys, authorised keys, tunnel credentials and other system data. Do not upload them to GitHub. The cloned Pi is a cold standby, not a concurrent replica: identical tunnel credentials, host keys and static maintenance IP can cause identity or routing conflicts if both run together. The tested backup provides a recovery path but does not yet contain the latest security settings.
+
 ### Recovering from microSD failure
 
 Reinstall Raspberry Pi OS Desktop; restore SSH/security, Docker, Compose, desktop autologin, scripts and Cloudflare connector. Restore source from GitHub and deploy the built website. Recreate or securely reissue tunnel credentials through Cloudflare if needed. Test display resolution and timer. Preserve an offline backup of the configuration and a tested recovery key; do not store private keys in Git.
 
 ## 16. Final acceptance checklist
 
-Confirmed during the project: website, deployment, three-backup retention, remote SSH, remote monitoring, kiosk startup, display timer and corrected resolution script. The following combined scenarios should still be verified before unattended operation:
+Confirmed during the project: website, deployment, three-backup retention, remote SSH, remote monitoring, kiosk startup, display timer and corrected resolution script. The administrator confirmed the reboot acceptance checklist, Cloudflare SSH policy and final public Wi-Fi tests on 2 December 2026. Additional specialised display scenarios below remain separate unless explicitly confirmed.
 
 - [x] Local GitHub-specific preview passed all six functional checks.
 - [x] Published GitHub Pages and Raspberry Pi deployments confirmed working by administrator.
+- [x] Direct Ethernet SSH and ping successful; Cloudflare SSH successful.
+- [x] Direct IPv4 Wi-Fi SSH and ping blocked (Windows Test-NetConnection).
+- [x] IPv6 Wi-Fi echo-request DROP rule installed; independent IPv6 ping test not recorded.
+- [x] SSH password and root login disabled; Avahi and RPCBind disabled.
+- [x] Cloudflare website and SSH Access policies confirmed.
+- [x] Reboot acceptance checklist passed, including kiosk startup and service inactivity.
+- [x] Final public Wi-Fi connectivity tested successfully.
+- [x] Original full SD card image restored and tested on second Pi.
+- [ ] Refresh full SD card image with hardened configuration and retest standby (deferred by administrator).
 - [ ] Review Gemini API key exposure and GitHub Pages visibility.
 - [ ] Pi reboot while TV is on: Chromium and Full HD restored.
 - [ ] TV off/on while Pi stays running: Full HD restored within the polling interval after the display becomes available.
 - [ ] Scheduled TV shutdown and next startup: correct HDMI input and content.
 - [ ] Pi reboot while TV is off: kiosk works after TV wakes.
 - [ ] Website and SSH accessible while TV is off.
-- [ ] Unauthorised Cloudflare users denied access.
+- [ ] Independently test denial using an unauthorised identity (policies reviewed; negative identity test not separately documented).
 - [ ] Deployment and backup count verified after final content update.
 - [ ] Calendar door 4 opens and all pictures display correctly.
 - [ ] Check date, time zone and intended Advent opening date (4 December); verify application behaviour before and after that date.
@@ -808,7 +941,7 @@ Confirmed during the project: website, deployment, three-backup retention, remot
 ## 17. Optional improvements and limitations
 
 - Remote screenshots to inspect actual graphical output; cannot prove physical TV power or visibility.
-- Automatic Chromium recovery after crashes; not currently implemented.
+- Automatic Chromium recovery after crashes; not currently implemented. Separate restricted kiosk user and keyboard shortcut hardening deliberately deferred due to restricted physical access.
 - Automatic alerts and historical monitoring; current status check is on demand only.
 - Atomic deployments and automatic rollback; deliberately deferred in favour of simple three-backup retention.
 - Persistent display profiles (e.g. Kanshi) if the current resolution script proves unreliable.
@@ -824,6 +957,9 @@ Confirmed during the project: website, deployment, three-backup retention, remot
 | GitHub deployment | Push to main; verify Actions and Settings → Pages |
 | Deploy website | Windows: `./deploy.ps1` |
 | Remote shell | Windows: `ssh advent-remote` |
+| Local emergency shell | Windows: `ssh adventadmin@192.168.250.1` (direct Ethernet) |
+| Firewall verification | `sudo ufw status verbose` plus IPv4/IPv6 before-input chains |
+| Disabled services | `systemctl is-active avahi-daemon.service avahi-daemon.socket rpcbind.service rpcbind.socket` |
 | Remote status | Windows: `ssh advent-remote /opt/advent-calendar/scripts/status.sh` |
 | Website preview | https://advent.abbtsif.ch |
 | Local website | http://localhost:8080 |
@@ -836,7 +972,7 @@ Confirmed during the project: website, deployment, three-backup retention, remot
 
 ## 19. References and source of truth
 
-This document is based on the project conversation and observed command outputs through 26 November 2026. Version 1.1 also uses the supplied package.json, jekyll-gh-pages.yml and App.tsx, the agreed configuration changes and the administrator’s successful deployment tests. The actual Git repository, Raspberry Pi configuration and Cloudflare dashboard take precedence over reconstructed examples.
+This document is based on the project conversation and observed command outputs through 2 December 2026. Version 1.2 incorporates administrator confirmations and screenshots of network settings, firewall rules, SSH settings, service listeners, monitoring and Cloudflare website policy. Version 1.1 also uses the supplied package.json, jekyll-gh-pages.yml and App.tsx, the agreed configuration changes and the administrator’s successful deployment tests. The actual Git repository, Raspberry Pi configuration and Cloudflare dashboard take precedence over reconstructed examples.
 
 Useful upstream documentation (reference links, not independently revalidated for this edition):
 
